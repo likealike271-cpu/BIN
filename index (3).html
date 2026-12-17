@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BinWise — Waste Intelligence</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- React 18 & Babel for in-browser JSX -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- PropTypes & Recharts -->
+  <script src="https://unpkg.com/prop-types@15.8.1/prop-types.min.js"></script>
+  <script src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    body {
+      background-color: #FAF9F6;
+      color: #1A362D;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      margin: 0;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useMemo, useRef, useEffect } = React;
+    const {
+      ResponsiveContainer,
+      PieChart,
+      Pie,
+      Cell,
+      BarChart,
+      Bar,
+      XAxis,
+      YAxis,
+      CartesianGrid,
+      Tooltip,
+      Legend,
+    } = window.Recharts;
+
+    // Simple Lucide React wrapper using global lucide icons
+    function Icon({ name, className = "h-5 w-5" }) {
+      const ref = useRef(null);
+      useEffect(() => {
+        if (ref.current && window.lucide) {
+          ref.current.innerHTML = '';
+          const iconEl = document.createElement('i');
+          iconEl.setAttribute('data-lucide', name);
+          iconEl.className = className;
+          ref.current.appendChild(iconEl);
+          window.lucide.createIcons({ root: ref.current });
+        }
+      }, [name, className]);
+      return <span ref={ref} className="inline-flex items-center justify-center shrink-0" />;
+    }
+
+    const CATEGORIES = {
+      DRY: {
+        id: 'DRY',
+        label: 'Dry / Recyclable',
+        color: '#4F6D5E',
+        bg: '#E8EFEA',
+        border: '#C5D5CB',
+        text: '#264034',
+        icon: 'recycle',
+        binTip: 'Clean, dry, and free of food or liquid residue.',
+      },
+      WET: {
+        id: 'WET',
+        label: 'Wet / Compostable',
+        color: '#8B9A6B',
+        bg: '#EFF2E6',
+        border: '#D4DCC0',
+        text: '#3F4B28',
+        icon: 'leaf',
+        binTip: 'Organic matter suitable for composting or biomethanation.',
+      },
+      EWASTE: {
+        id: 'EWASTE',
+        label: 'E-Waste / Hazardous',
+        color: '#B57B52',
+        bg: '#F7EFE8',
+        border: '#E6D0BE',
+        text: '#6A4125',
+        icon: 'cpu',
+        binTip: 'Never mix with regular bins—drop at authorised e-waste points.',
+      },
+      LANDFILL: {
+        id: 'LANDFILL',
+        label: 'Landfill / Reject',
+        color: '#7A7670',
+        bg: '#F0EEEB',
+        border: '#D8D4CE',
+        text: '#43403B',
+        icon: 'trash-2',
+        binTip: 'Contaminated or non-recyclable items that cannot be processed.',
+      },
+    };
+
+    const QUICK_SAMPLES = [
+      'Empty PET water bottle',
+      'Greasy pizza box',
+      'Banana peel & coffee grounds',
+      'Old smartphone battery',
+      'Aluminum soda can',
+      'Soiled tissue paper',
+    ];
+
+    const INITIAL_LOGS = [
+      {
+        id: 1,
+        item: 'PET Water Bottle (500 ml)',
+        category: 'DRY',
+        confidence: 96,
+        prep: 'Empty liquid, rinse briefly, crush, and replace cap.',
+        timestamp: '2026-12-17 09:12',
+        status: 'Sorted',
+      },
+      {
+        id: 2,
+        item: 'Banana Peels',
+        category: 'WET',
+        confidence: 98,
+        prep: 'Remove any fruit stickers before composting.',
+        timestamp: '2026-12-17 09:28',
+        status: 'Sorted',
+      },
+      {
+        id: 3,
+        item: 'Used AA Lithium Battery',
+        category: 'EWASTE',
+        confidence: 94,
+        prep: 'Tape terminals and store in a dry e-waste pouch.',
+        timestamp: '2026-12-17 10:05',
+        status: 'Sorted',
+      },
+      {
+        id: 4,
+        item: 'Greasy Pizza Box Base',
+        category: 'LANDFILL',
+        confidence: 91,
+        prep: 'Tear off the clean top lid for Dry bin; discard greasy base.',
+        timestamp: '2026-12-17 10:42',
+        status: 'Sorted',
+      },
+      {
+        id: 5,
+        item: 'Corrugated Shipping Box',
+        category: 'DRY',
+        confidence: 95,
+        prep: 'Flatten box and peel off plastic packing tape.',
+        timestamp: '2026-12-17 11:15',
+        status: 'Sorted',
+      },
+      {
+        id: 6,
+        item: 'Coffee Grounds & Tea Leaves',
+        category: 'WET',
+        confidence: 97,
+        prep: 'Discard directly into wet bin; exclude synthetic tea bags.',
+        timestamp: '2026-12-17 12:03',
+        status: 'Sorted',
+      },
+    ];
+
+    const CONTAMINATION_TREND = [
+      { stage: 'Baseline', rate: 31 },
+      { stage: 'Week 1', rate: 22 },
+      { stage: 'Week 2', rate: 14 },
+      { stage: 'Week 3', rate: 8 },
+      { stage: 'With BinWise', rate: 5 },
+    ];
+
+    function classifyOffline(inputText = '') {
+      const q = inputText.toLowerCase();
+      if (
+        q.includes('battery') || q.includes('charger') || q.includes('phone') ||
+        q.includes('laptop') || q.includes('cable') || q.includes('bulb') ||
+        q.includes('cfl') || q.includes('medicine') || q.includes('paint')
+      ) {
+        return {
+          item: inputText || 'Electronic / Hazardous Item',
+          category: 'EWASTE',
+          confidence: 94,
+          contaminationRisk: 'High',
+          reason: 'Contains heavy metals or toxic components unsafe for landfills.',
+          prepSteps: [
+            'Keep dry and away from regular household bins.',
+            'If it is a battery, cover metal terminals with clear tape.',
+            'Drop off at the nearest authorised e-waste collection centre.',
+          ],
+        };
+      }
+      if (
+        q.includes('banana') || q.includes('peel') || q.includes('coffee') ||
+        q.includes('vegetable') || q.includes('fruit') || q.includes('food') ||
+        q.includes('leaf') || q.includes('tea') || q.includes('egg')
+      ) {
+        return {
+          item: inputText || 'Organic Food Scrap',
+          category: 'WET',
+          confidence: 96,
+          contaminationRisk: 'Low',
+          reason: 'Biodegradable organic matter ideal for composting.',
+          prepSteps: [
+            'Remove any plastic stickers, rubber bands, or foil wrappers.',
+            'Drain excess liquids before placing in the Wet bin.',
+            'Do not tie inside non-biodegradable plastic bags.',
+          ],
+        };
+      }
+      if (
+        q.includes('greasy') || q.includes('pizza') || q.includes('soiled') ||
+        q.includes('tissue') || q.includes('diaper') || q.includes('chip') ||
+        q.includes('wrapper') || q.includes('styrofoam') || q.includes('ceramic')
+      ) {
+        return {
+          item: inputText || 'Contaminated / Non-Recyclable Item',
+          category: 'LANDFILL',
+          confidence: 90,
+          contaminationRisk: 'High',
+          reason: 'Grease, food residue, or multi-layer laminate ruins recycling batches.',
+          prepSteps: [
+            'If part of the item is clean (e.g. pizza box lid), tear it off for Dry recycling.',
+            'Place the soiled or multi-layer portion in the Landfill/Reject bin.',
+            'Avoid "wishcycling" dirty paper into the Dry bin.',
+          ],
+        };
+      }
+      return {
+        item: inputText || 'Recyclable Packaging Item',
+        category: 'DRY',
+        confidence: 93,
+        contaminationRisk: 'Medium',
+        reason: 'Clean paper, cardboard, metal, glass, or rigid plastic can be recycled.',
+        prepSteps: [
+          'Empty all contents and rinse away food or drink residue.',
+          'Shake dry—wet recyclables contaminate paper in the same bin.',
+          'Flatten cartons or crush bottles to save collection space.',
+        ],
+      };
+    }
+
+    function App() {
+      const [activeTab, setActiveTab] = useState('scanner');
+      const [query, setQuery] = useState('');
+      const [imagePreview, setImagePreview] = useState(null);
+      const [isAnalyzing, setIsAnalyzing] = useState(false);
+      const [result, setResult] = useState(null);
+      const [logs, setLogs] = useState(INITIAL_LOGS);
+      const [filterCat, setFilterCat] = useState('ALL');
+      const [toast, setToast] = useState(null);
+      const fileInputRef = useRef(null);
+
+      const showToast = (message) => {
+        setToast(message);
+        setTimeout(() => setToast(null), 2800);
+      };
+
+      const handleImageUpload = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          setImagePreview(reader.result);
+          if (!query.trim()) {
+            setQuery(file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' '));
+          }
+        };
+        reader.readAsDataURL(file);
+      };
+
+      const analyzeItem = (customText) => {
+        const textToAnalyze = (customText ?? query).trim();
+        if (!textToAnalyze && !imagePreview) {
+          showToast('Enter an item description or upload a photo first.');
+          return;
+        }
+        setIsAnalyzing(true);
+        setTimeout(() => {
+          const analysis = classifyOffline(textToAnalyze || 'Uploaded item photo');
+          setResult(analysis);
+          setIsAnalyzing(false);
+        }, 450);
+      };
+
+      const logCurrentResult = (status = 'Sorted') => {
+        if (!result) return;
+        const now = new Date();
+        const formatted = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        const newEntry = {
+          id: Date.now(),
+          item: result.item,
+          category: result.category,
+          confidence: result.confidence,
+          prep: result.prepSteps[0],
+          timestamp: formatted,
+          status,
+        };
+        setLogs((prev) => [newEntry, ...prev]);
+        showToast(
+          status === 'Sorted'
+            ? `Logged "${result.item}" to ${CATEGORIES[result.category].label}.`
+            : 'Correction flagged for review.'
+        );
+      };
+
+      const exportCSV = () => {
+        const headers = ['ID', 'Item', 'Category', 'Confidence (%)', 'Prep Step', 'Timestamp', 'Status'];
+        const rows = logs.map((l) => [
+          l.id,
+          `"${l.item.replace(/"/g, '""')}"`,
+          CATEGORIES[l.category].label,
+          l.confidence,
+          `"${l.prep.replace(/"/g, '""')}"`,
+          l.timestamp,
+          l.status,
+        ]);
+        const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((r) => r.join(','))].join('
+');
+        const link = document.createElement('a');
+        link.setAttribute('href', encodeURI(csvContent));
+        link.setAttribute('download', 'binwise_sorting_log.csv');
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        showToast('Exported sorting log to CSV.');
+      };
+
+      const stats = useMemo(() => {
+        const total = logs.length;
+        const diverted = logs.filter((l) => l.category !== 'LANDFILL').length;
+        const avgConfidence = total ? Math.round(logs.reduce((sum, l) => sum + l.confidence, 0) / total) : 0;
+        const diversionRate = total ? Math.round((diverted / total) * 100) : 0;
+        const breakdown = Object.keys(CATEGORIES).map((key) => ({
+          name: CATEGORIES[key].label,
+          value: logs.filter((l) => l.category === key).length,
+          color: CATEGORIES[key].color,
+        }));
+        return { total, diverted, avgConfidence, diversionRate, breakdown };
+      }, [logs]);
+
+      const filteredLogs = useMemo(() => {
+        if (filterCat === 'ALL') return logs;
+        return logs.filter((l) => l.category === filterCat);
+      }, [logs, filterCat]);
+
+      const activeCategoryMeta = result ? CATEGORIES[result.category] : null;
+
+      return (
+        <div className="min-h-screen text-[#1A362D]" style={{ backgroundColor: '#FAF9F6' }}>
+          <header className="sticky top-0 z-30 border-b backdrop-blur-md" style={{ backgroundColor: 'rgba(250, 249, 246, 0.88)', borderColor: '#E8E4DC' }}>
+            <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl text-[#FAF9F6] shadow-sm" style={{ backgroundColor: '#1A362D' }}>
+                  <Icon name="recycle" className="h-5 w-5" />
+                </div>
+                <div>
+                  <h1 className="text-lg font-semibold tracking-tight text-[#1A362D]">
+                    BinWise <span className="font-normal text-[#6B7A72]">— Waste Intelligence</span>
+                  </h1>
+                  <p className="text-xs text-[#6B7A72]">Smart sorting, contamination prevention &amp; diversion analytics</p>
+                </div>
+              </div>
+
+              <nav className="hidden items-center gap-1 rounded-full border bg-white/80 p-1 shadow-sm sm:flex" style={{ borderColor: '#E8E4DC' }}>
+                {[
+                  { id: 'scanner', label: 'Scanner', icon: 'camera' },
+                  { id: 'dashboard', label: 'Dashboard', icon: 'bar-chart-3' },
+                  { id: 'logs', label: 'Sorting Log', icon: 'list-filter' },
+                  { id: 'impact', label: 'Theme Impact', icon: 'shield-check' },
+                ].map((tab) => {
+                  const isActive = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
+                        isActive ? 'bg-[#1A362D] text-[#FAF9F6] shadow-sm' : 'text-[#526058] hover:bg-[#F2EFE9]'
+                      }`}
+                    >
+                      <Icon name={tab.icon} className="h-4 w-4" />
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+
+            <div className="flex gap-1 overflow-x-auto border-t px-4 py-2 sm:hidden" style={{ borderColor: '#E8E4DC' }}>
+              {[
+                { id: 'scanner', label: 'Scanner' },
+                { id: 'dashboard', label: 'Dashboard' },
+                { id: 'logs', label: 'Log' },
+                { id: 'impact', label: 'Impact' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium ${
+                    activeTab === tab.id ? 'bg-[#1A362D] text-[#FAF9F6]' : 'bg-white text-[#526058] border border-[#E8E4DC]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </header>
+
+          <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+            {activeTab === 'scanner' && (
+              <div className="grid gap-6 lg:grid-cols-12">
+                <section className="rounded-2xl border bg-white p-6 shadow-sm lg:col-span-6" style={{ borderColor: '#E8E4DC' }}>
+                  <div className="mb-4 flex items-center justify-between">
+                    <h2 className="text-lg font-semibold text-[#1A362D]">Smart Item Scanner</h2>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#EFF2E6] px-2.5 py-1 text-xs font-medium text-[#3F4B28]">
+                      <Icon name="sparkles" className="h-3.5 w-3.5" /> Offline-ready AI
+                    </span>
+                  </div>
+
+                  <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-[#6B7A72]">Describe the item</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && analyzeItem()}
+                      placeholder="e.g., greasy pizza box, empty PET bottle..."
+                      className="w-full rounded-xl border bg-[#FAF9F6] px-4 py-2.5 text-sm text-[#1A362D] outline-none transition focus:border-[#1A362D]"
+                      style={{ borderColor: '#E8E4DC' }}
+                    />
+                    <button
+                      onClick={() => analyzeItem()}
+                      disabled={isAnalyzing}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#1A362D] px-5 py-2.5 text-sm font-medium text-[#FAF9F6] transition hover:opacity-90 disabled:opacity-60"
+                    >
+                      {isAnalyzing ? 'Checking...' : 'Analyze'}
+                      {!isAnalyzing && <Icon name="arrow-right" className="h-4 w-4" />}
+                    </button>
+                  </div>
+
+                  <div className="mt-5">
+                    <input ref={fileInputRef} type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+                    {!imagePreview ? (
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="flex w-full flex-col items-center justify-center rounded-xl border-2 border-dashed bg-[#FAF9F6] px-4 py-8 text-center transition hover:bg-[#F3F0E9]"
+                        style={{ borderColor: '#D8D4CE' }}
+                      >
+                        <Icon name="upload" className="mb-2 h-6 w-6 text-[#6B7A72]" />
+                        <span className="text-sm font-medium text-[#1A362D]">Upload an item photo (optional)</span>
+                        <span className="mt-1 text-xs text-[#6B7A72]">JPG, PNG or WebP</span>
+                      </button>
+                    ) : (
+                      <div className="relative overflow-hidden rounded-xl border" style={{ borderColor: '#E8E4DC' }}>
+                        <img src={imagePreview} alt="Uploaded waste item" className="h-48 w-full object-cover" />
+                        <button
+                          onClick={() => setImagePreview(null)}
+                          className="absolute right-2 top-2 rounded-full bg-white/90 p-1.5 text-[#1A362D] shadow-sm hover:bg-white"
+                          aria-label="Remove image"
+                        >
+                          <Icon name="x" className="h-4 w-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-6">
+                    <p className="mb-2 text-xs font-medium uppercase tracking-wider text-[#6B7A72]">Quick test samples</p>
+                    <div className="flex flex-wrap gap-2">
+                      {QUICK_SAMPLES.map((sample) => (
+                        <button
+                          key={sample}
+                          onClick={() => { setQuery(sample); analyzeItem(sample); }}
+                          className="rounded-full border bg-[#FAF9F6] px-3 py-1.5 text-xs text-[#3C4A42] transition hover:border-[#1A362D] hover:bg-white"
+                          style={{ borderColor: '#E8E4DC' }}
+                        >
+                          {sample}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+
+                <section className="flex flex-col justify-between rounded-2xl border bg-white p-6 shadow-sm lg:col-span-6" style={{ borderColor: '#E8E4DC' }}>
+                  {!result ? (
+                    <div className="flex h-full min-h-[300px] flex-col items-center justify-center text-center">
+                      <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#F3F0E9] text-[#6B7A72]">
+                        <Icon name="info" className="h-7 w-7" />
+                      </div>
+                      <h3 className="text-base font-semibold text-[#1A362D]">Ready to inspect</h3>
+                      <p className="mt-1 max-w-xs text-sm text-[#6B7A72]">
+                        Select a quick sample, enter an item name, or upload a photo to get the right bin and contamination prep checklist.
+                      </p>
+                    </div>
+                  ) : (
+                    <div>
+                      <div className="mb-4 flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-xs font-medium uppercase tracking-wider text-[#6B7A72]">Classification result</p>
+                          <h3 className="mt-0.5 text-xl font-semibold text-[#1A362D]">{result.item}</h3>
+                        </div>
+                        <span className="rounded-full bg-[#F3F0E9] px-3 py-1 text-xs font-semibold text-[#1A362D]">
+                          {result.confidence}% confidence
+                        </span>
+                      </div>
+
+                      <div
+                        className="mb-5 flex items-center gap-3 rounded-xl border p-4"
+                        style={{ backgroundColor: activeCategoryMeta.bg, borderColor: activeCategoryMeta.border, color: activeCategoryMeta.text }}
+                      >
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white" style={{ backgroundColor: activeCategoryMeta.color }}>
+                          <Icon name={activeCategoryMeta.icon} className="h-6 w-6" />
+                        </div>
+                        <div>
+                          <p className="text-xs font-medium uppercase tracking-wider opacity-80">Recommended Bin</p>
+                          <p className="text-lg font-semibold">{activeCategoryMeta.label}</p>
+                          <p className="text-xs opacity-90">{activeCategoryMeta.binTip}</p>
+                        </div>
+                      </div>
+
+                      <div className="mb-5 rounded-xl bg-[#FAF9F6] p-4">
+                        <div className="mb-1 flex items-center justify-between">
+                          <span className="text-xs font-semibold uppercase tracking-wider text-[#6B7A72]">Why this bin?</span>
+                          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                            result.contaminationRisk === 'High' ? 'bg-[#F7EFE8] text-[#6A4125]' :
+                            result.contaminationRisk === 'Medium' ? 'bg-[#F3F0E9] text-[#526058]' :
+                            'bg-[#EFF2E6] text-[#3F4B28]'
+                          }`}>
+                            <Icon name="alert-triangle" className="h-3 w-3" /> {result.contaminationRisk} risk
+                          </span>
+                        </div>
+                        <p className="text-sm text-[#3C4A42]">{result.reason}</p>
+                      </div>
+
+                      <div className="mb-6">
+                        <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#6B7A72]">Preparation checklist</p>
+                        <ul className="space-y-2">
+                          {result.prepSteps.map((step, idx) => (
+                            <li key={idx} className="flex items-start gap-2 text-sm text-[#3C4A42]">
+                              <Icon name="check-circle-2" className="mt-0.5 h-4 w-4 text-[#4F6D5E]" />
+                              <span>{step}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          onClick={() => logCurrentResult('Sorted')}
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#1A362D] px-4 py-2.5 text-sm font-medium text-[#FAF9F6] transition hover:opacity-90"
+                        >
+                          <Icon name="check-circle-2" className="h-4 w-4" /> Log as Sorted
+                        </button>
+                        <button
+                          onClick={() => logCurrentResult('Needs Review')}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border bg-white px-4 py-2.5 text-sm font-medium text-[#526058] transition hover:bg-[#FAF9F6]"
+                          style={{ borderColor: '#E8E4DC' }}
+                        >
+                          <Icon name="rotate-ccw" className="h-4 w-4" /> Flag Correction
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              </div>
+            )}
+
+            {activeTab === 'dashboard' && (
+              <div className="space-y-6">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  {[
+                    { label: 'Total Items Sorted', value: stats.total },
+                    { label: 'Diverted from Landfill', value: stats.diverted },
+                    { label: 'Diversion Rate', value: `${stats.diversionRate}%` },
+                    { label: 'Avg. Confidence', value: `${stats.avgConfidence}%` },
+                  ].map((kpi) => (
+                    <div key={kpi.label} className="rounded-2xl border bg-white p-5 shadow-sm" style={{ borderColor: '#E8E4DC' }}>
+                      <p className="text-xs font-medium uppercase tracking-wider text-[#6B7A72]">{kpi.label}</p>
+                      <p className="mt-2 text-3xl font-semibold text-[#1A362D]">{kpi.value}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <div className="rounded-2xl border bg-white p-6 shadow-sm" style={{ borderColor: '#E8E4DC' }}>
+                    <h3 className="mb-4 text-base font-semibold text-[#1A362D]">Waste Stream Breakdown</h3>
+                    <div className="h-64">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie data={stats.breakdown} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={55} outerRadius={90} paddingAngle={3}>
+                            {stats.breakdown.map((entry, idx) => (
+                              <Cell key={idx} fill={entry.color} />
+                            ))}
+                          </Pie>
+                          <Tooltip />
+                          <Legend />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border bg-white p-6 shadow-sm" style={{ borderColor: '#E8E4DC' }}>
+                    <h3 className="mb-4 text-base font-semibold text-[#1A362D]">Contamination Rate Reduction (%)</h3>
+                    <div className="h-64">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={CONTAMINATION_TREND}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#E8E4DC" />
+                          <XAxis dataKey="stage" tick={{ fontSize: 12, fill: '#526058' }} />
+                          <YAxis tick={{ fontSize: 12, fill: '#526058' }} />
+                          <Tooltip />
+                          <Bar dataKey="rate" name="Contamination %" fill="#4F6D5E" radius={[8, 8, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'logs' && (
+              <section className="rounded-2xl border bg-white p-6 shadow-sm" style={{ borderColor: '#E8E4DC' }}>
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    {['ALL', ...Object.keys(CATEGORIES)].map((cat) => (
+                      <button
+                        key={cat}
+                        onClick={() => setFilterCat(cat)}
+                        className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                          filterCat === cat ? 'bg-[#1A362D] text-[#FAF9F6]' : 'border bg-[#FAF9F6] text-[#526058] hover:bg-white'
+                        }`}
+                        style={{ borderColor: '#E8E4DC' }}
+                      >
+                        {cat === 'ALL' ? 'All Items' : CATEGORIES[cat].label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    onClick={exportCSV}
+                    className="inline-flex items-center gap-1.5 rounded-xl border bg-[#FAF9F6] px-3.5 py-2 text-xs font-medium text-[#1A362D] transition hover:bg-white"
+                    style={{ borderColor: '#E8E4DC' }}
+                  >
+                    <Icon name="download" className="h-4 w-4" /> Export CSV
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead>
+                      <tr className="border-b text-xs uppercase tracking-wider text-[#6B7A72]" style={{ borderColor: '#E8E4DC' }}>
+                        <th className="py-3 pr-4">Item</th>
+                        <th className="py-3 pr-4">Category</th>
+                        <th className="py-3 pr-4">Confidence</th>
+                        <th className="py-3 pr-4">Prep Step</th>
+                        <th className="py-3 pr-4">Time</th>
+                        <th className="py-3">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y" style={{ borderColor: '#F0EEEB' }}>
+                      {filteredLogs.map((log) => {
+                        const meta = CATEGORIES[log.category];
+                        return (
+                          <tr key={log.id} className="hover:bg-[#FAF9F6]">
+                            <td className="py-3 pr-4 font-medium text-[#1A362D]">{log.item}</td>
+                            <td className="py-3 pr-4">
+                              <span className="inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium" style={{ backgroundColor: meta.bg, color: meta.text }}>
+                                {meta.label}
+                              </span>
+                            </td>
+                            <td className="py-3 pr-4 text-[#526058]">{log.confidence}%</td>
+                            <td className="py-3 pr-4 text-xs text-[#526058]">{log.prep}</td>
+                            <td className="py-3 pr-4 text-xs text-[#6B7A72]">{log.timestamp}</td>
+                            <td className="py-3 text-xs font-medium text-[#4F6D5E]">{log.status}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
+
+            {activeTab === 'impact' && (
+              <section className="rounded-2xl border bg-white p-6 shadow-sm" style={{ borderColor: '#E8E4DC' }}>
+                <h2 className="text-lg font-semibold text-[#1A362D]">Environmental &amp; Theme Impact</h2>
+                <p className="mt-2 max-w-2xl text-sm text-[#526058]">
+                  BinWise targets source segregation—the single highest-leverage step in reducing landfill overflow and recycling contamination.
+                </p>
+                <div className="mt-6 grid gap-4 sm:grid-cols-3">
+                  <div className="rounded-xl bg-[#E8EFEA] p-4">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[#264034]">Cleaner Dry Batches</p>
+                    <p className="mt-1 text-sm text-[#264034]">Flags greasy paper and wet containers before they ruin recyclable bales.</p>
+                  </div>
+                  <div className="rounded-xl bg-[#EFF2E6] p-4">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[#3F4B28]">Compost-Ready Organics</p>
+                    <p className="mt-1 text-sm text-[#3F4B28]">Reminds users to remove fruit stickers and avoid non-biodegradable liners.</p>
+                  </div>
+                  <div className="rounded-xl bg-[#F7EFE8] p-4">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[#6A4125]">Safer E-Waste Handling</p>
+                    <p className="mt-1 text-sm text-[#6A4125]">Keeps lithium batteries and hazardous electronics out of household bins.</p>
+                  </div>
+                </div>
+              </section>
+            )}
+          </main>
+
+          {toast && (
+            <div className="fixed bottom-5 right-5 z-50 rounded-xl bg-[#1A362D] px-4 py-2.5 text-sm font-medium text-[#FAF9F6] shadow-lg">
+              {toast}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
